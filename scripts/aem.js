@@ -28,7 +28,6 @@ function sampleRUM(checkpoint, data) {
         on: 1,
         off: 0,
         high: 10,
-        medium: 100,
         low: 1000,
       }[rate];
       const weight = rateValue !== undefined ? rateValue : 100;
@@ -65,29 +64,6 @@ function sampleRUM(checkpoint, data) {
           return errData;
         };
 
-        // rejections coming from `el.onerror = reject` (e.g. loadScript/loadCSS) carry a
-        // DOM Event as reason, which serializes to nothing useful. Report a locator for
-        // the failing element instead - tag name plus resource URL, rather than the
-        // outerHTML, which would put attribute values and inline script or style content
-        // into the beacon. Only string parts are kept, since `href` on an SVG element is
-        // an SVGAnimatedString rather than a URL. Falls back to the event type, and is
-        // capped so that a long (e.g. data:) URL cannot bloat the payload.
-        const dataFromEventObj = (event) => {
-          const errData = { source: 'Unhandled Rejection', target: 'Unknown' };
-          try {
-            const el = event.target;
-            const locator = el && el.tagName
-              ? [el.tagName.toLowerCase(), el.src, el.href]
-                .filter((part) => part && typeof part === 'string')
-                .join('@')
-              : el && el.toString();
-            errData.target = (locator || event.type).slice(0, 200);
-          } catch (err) {
-            /* event structure was not as expected */
-          }
-          return errData;
-        };
-
         window.addEventListener('error', ({ error }) => {
           const errData = dataFromErrorObj(error);
           sampleRUM('error', errData);
@@ -100,8 +76,6 @@ function sampleRUM(checkpoint, data) {
           };
           if (reason instanceof Error) {
             errData = dataFromErrorObj(reason);
-          } else if (reason instanceof Event) {
-            errData = dataFromEventObj(reason);
           }
           sampleRUM('error', errData);
         });
@@ -150,9 +124,7 @@ function sampleRUM(checkpoint, data) {
 
         sampleRUM.enhance = () => {
           // only enhance once
-          if (document.querySelector('script[src*="rum-enhancer"]')) {
-            return;
-          }
+          if (document.querySelector('script[src*="rum-enhancer"]')) return;
           const { enhancerVersion, enhancerHash } = sampleRUM.enhancerContext || {};
           const script = document.createElement('script');
           if (enhancerHash) {
@@ -182,21 +154,31 @@ function sampleRUM(checkpoint, data) {
 /**
  * Setup block utils.
  */
-function setup(importUrl = import.meta.url) {
+function setup() {
   window.hlx = window.hlx || {};
   window.hlx.RUM_MASK_URL = 'full';
   window.hlx.RUM_MANUAL_ENHANCE = true;
+  window.hlx.codeBasePath = '';
   window.hlx.lighthouse = new URLSearchParams(window.location.search).get('lighthouse') === 'on';
 
-  [window.hlx.codeBasePath] = new URL(importUrl).pathname.split('/scripts/');
+  const scriptEl = document.querySelector('script[src$="/scripts/scripts.js"]');
+  if (scriptEl) {
+    try {
+      [window.hlx.codeBasePath] = new URL(scriptEl.src).pathname.split('/scripts/scripts.js');
+    } catch (error) {
+      // eslint-disable-next-line no-console
+      console.log(error);
+    }
+  }
 }
 
 /**
  * Auto initialization.
  */
+
 function init() {
   setup();
-  sampleRUM.collectBaseURL = new URL(`${window.hlx.codeBasePath}/`, window.origin);
+  sampleRUM.collectBaseURL = window.origin;
   sampleRUM();
 }
 
@@ -409,7 +391,6 @@ function wrapTextNodes(block) {
     'OL',
     'PICTURE',
     'TABLE',
-    'BLOCKQUOTE',
     'H1',
     'H2',
     'H3',
@@ -598,12 +579,7 @@ function decorateBlocks(main) {
  */
 async function loadHeader(header) {
   const headerBlock = buildBlock('header', '');
-  const existingHeaderBlock = header.querySelector(':scope > .header');
-  if (existingHeaderBlock) {
-    existingHeaderBlock.replaceWith(headerBlock);
-  } else {
-    header.append(headerBlock);
-  }
+  header.append(headerBlock);
   decorateBlock(headerBlock);
   return loadBlock(headerBlock);
 }
@@ -615,12 +591,7 @@ async function loadHeader(header) {
  */
 async function loadFooter(footer) {
   const footerBlock = buildBlock('footer', '');
-  const existingFooterBlock = footer.querySelector(':scope > .footer');
-  if (existingFooterBlock) {
-    existingFooterBlock.replaceWith(footerBlock);
-  } else {
-    footer.append(footerBlock);
-  }
+  footer.append(footerBlock);
   decorateBlock(footerBlock);
   return loadBlock(footerBlock);
 }
